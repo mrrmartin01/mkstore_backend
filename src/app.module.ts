@@ -19,6 +19,8 @@ import { WishlistModule } from '@modules/wishlist/wishlist.module';
 import { ReviewsModule } from '@modules/reviews/reviews.module';
 import { MailerModule } from '@modules/mailer/mailer.module';
 import { UploadsModule } from '@modules/uploads/uploads.module';
+import { NotificationsModule } from '@modules/notifications/notifications.module';
+import { ReturnsModule } from '@modules/returns/returns.module';
 import { SharedModule } from '@shared/shared.module';
 import { appConfig } from '@shared/config/app.config';
 import { cloudinaryConfig } from '@shared/config/cloudinary.config';
@@ -27,20 +29,12 @@ import { jwtConfig } from '@shared/config/jwt.config';
 import { paystackConfig } from '@shared/config/paystack.config';
 import { smtpConfig } from '@shared/config/smtp.config';
 
-
 @Module({
   imports: [
     // Config - loaded first; all other modules can inject ConfigService
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [
-        appConfig,
-        databaseConfig,
-        jwtConfig,
-        paystackConfig,
-        smtpConfig,
-        cloudinaryConfig,
-      ],
+      load: [appConfig, databaseConfig, jwtConfig, paystackConfig, smtpConfig, cloudinaryConfig],
       cache: true,
     }),
 
@@ -108,6 +102,8 @@ import { smtpConfig } from '@shared/config/smtp.config';
     ReviewsModule,
     MailerModule,
     UploadsModule,
+    NotificationsModule,
+    ReturnsModule,
   ],
 })
 export class AppModule {}

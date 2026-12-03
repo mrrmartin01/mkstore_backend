@@ -6,13 +6,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { OrderStatus, PaymentProvider, PaymentStatus } from '@prisma/client';
+import { NotificationType, OrderStatus, PaymentProvider, PaymentStatus } from '@prisma/client';
 import { CartService, type CartActor } from '@modules/cart/cart.service';
 import { SettingsService } from '@modules/settings/settings.service';
 import { PromotionsService } from '@modules/promotions/promotions.service';
 import { UsersService } from '@modules/users/users.service';
 import { AuthService } from '@modules/auth/auth.service';
 import { PaystackClient } from '@modules/payments/paystack.client';
+import { NotificationsService } from '@modules/notifications/notifications.service';
 import { canManageOrders, canRecordRefund } from '@shared/permissions/roles';
 import type { CreateOrderDto } from './dto/create-order.dto';
 import type { GuestCheckoutDto } from './dto/guest-checkout.dto';
@@ -37,6 +38,7 @@ export class OrdersService {
     private readonly usersService: UsersService,
     private readonly authService: AuthService,
     private readonly paystack: PaystackClient,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async checkout(userId: string, dto: CreateOrderDto, actor?: CartActor): Promise<OrderEntity> {
@@ -61,6 +63,7 @@ export class OrdersService {
       promoCode: promo?.code ?? null,
       deliveryFee: settings.deliveryFee,
       taxPercent: settings.taxPercent,
+      vatPercent: settings.vatPercent,
       discountAmount,
       items: cart.items.map((item) => ({
         productId: item.productId,
@@ -69,6 +72,14 @@ export class OrdersService {
       })),
     });
     this.logger.log(`Order created with id ${order.id} for user ${userId} (unpaid)`);
+    await this.notifications.notify({
+      userId,
+      type: NotificationType.ORDER_PLACED,
+      title: 'Order placed',
+      body: `Your order is ready for payment. Subtotal GHS ${order.subtotal.toFixed(2)}, tax GHS ${order.taxAmount.toFixed(2)}, VAT GHS ${order.vatAmount.toFixed(2)}, total GHS ${order.totalAmount.toFixed(2)}.`,
+      href: `/orders/${order.id}`,
+      orderId: order.id,
+    });
     return order;
   }
 
@@ -120,9 +131,7 @@ export class OrdersService {
     }
 
     if (!canTransition(existing.status, status)) {
-      throw new BadRequestException(
-        `Cannot change order from ${existing.status} to ${status}`,
-      );
+      throw new BadRequestException(`Cannot change order from ${existing.status} to ${status}`);
     }
 
     const order = await this.ordersRepository.updateStatus({
@@ -132,6 +141,14 @@ export class OrdersService {
       actorUserId: actor.id,
     });
     this.logger.log(`Order ${id} status updated to ${status}`);
+    await this.notifications.notify({
+      userId: order.userId,
+      type: NotificationType.ORDER_STATUS,
+      title: 'Order update',
+      body: `Your order is now ${status.toLowerCase()}.`,
+      href: `/orders/${order.id}`,
+      orderId: order.id,
+    });
     return order;
   }
 
@@ -160,6 +177,14 @@ export class OrdersService {
       actorUserId: actor.id,
     });
     this.logger.log(`Order ${id} cancelled`);
+    await this.notifications.notify({
+      userId: order.userId,
+      type: NotificationType.ORDER_STATUS,
+      title: 'Order cancelled',
+      body: 'Your order was cancelled. Any held stock was released.',
+      href: `/orders/${order.id}`,
+      orderId: order.id,
+    });
     return order;
   }
 
@@ -183,8 +208,7 @@ export class OrdersService {
     }
 
     const paystackAttempt = (existing.payments ?? []).find(
-      (payment) =>
-        payment.provider === PaymentProvider.PAYSTACK && payment.status === 'SUCCESS',
+      (payment) => payment.provider === PaymentProvider.PAYSTACK && payment.status === 'SUCCESS',
     );
     if (paystackAttempt) {
       await this.paystack.refund(paystackAttempt.reference);
@@ -196,6 +220,14 @@ export class OrdersService {
       note: dto.note,
     });
     this.logger.log(`Refund recorded for order ${id}`);
+    await this.notifications.notify({
+      userId: order.userId,
+      type: NotificationType.REFUND,
+      title: 'Refund recorded',
+      body: `A refund was recorded for your order (total GHS ${order.totalAmount.toFixed(2)}).`,
+      href: `/orders/${order.id}`,
+      orderId: order.id,
+    });
     return order;
   }
 }

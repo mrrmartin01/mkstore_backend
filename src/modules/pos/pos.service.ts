@@ -10,7 +10,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '@database/prisma/prisma.service';
 import { toMoneyDecimal, toMoneyNumber } from '@shared/utils/money.util';
-import { OrderEntity, type OrderWithItems } from '@modules/orders/entities/order.entity';
+import { OrderEntity } from '@modules/orders/entities/order.entity';
 import { SettingsService } from '@modules/settings/settings.service';
 import { PromotionsService } from '@modules/promotions/promotions.service';
 import { computeOrderTotals, promoDiscount } from '@modules/orders/order-totals';
@@ -82,7 +82,7 @@ export class PosService {
         include: orderInclude,
       });
       if (existing) {
-        return new OrderEntity(existing as OrderWithItems);
+        return new OrderEntity(existing);
       }
     }
 
@@ -165,6 +165,7 @@ export class PosService {
           discountAmount: promo ? promoDiscount(subtotal, promo) : 0,
           deliveryFee: 0,
           taxPercent: settings.taxPercent,
+          vatPercent: settings.vatPercent,
         });
         const amountMinor = Math.round(totals.totalAmount * 100);
         const customerName = dto.customerName?.trim() || 'Walk-in customer';
@@ -182,6 +183,7 @@ export class PosService {
             subtotal: toMoneyDecimal(totals.subtotal),
             deliveryFee: toMoneyDecimal(0),
             taxAmount: toMoneyDecimal(totals.taxAmount),
+            vatAmount: toMoneyDecimal(totals.vatAmount),
             discountAmount: toMoneyDecimal(totals.discountAmount),
             totalAmount: toMoneyDecimal(totals.totalAmount),
             shippingName: customerName,
@@ -231,7 +233,7 @@ export class PosService {
       });
 
       this.logger.log(`POS sale ${order.id} by cashier ${cashier.id}`);
-      return new OrderEntity(order as OrderWithItems);
+      return new OrderEntity(order);
     } catch (error) {
       // Concurrent offline sync can race on client_sale_id; treat as idempotent success.
       if (
@@ -244,7 +246,7 @@ export class PosService {
           include: orderInclude,
         });
         if (existing) {
-          return new OrderEntity(existing as OrderWithItems);
+          return new OrderEntity(existing);
         }
       }
       throw error;

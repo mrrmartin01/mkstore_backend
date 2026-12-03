@@ -17,11 +17,13 @@ export function computeOrderTotals(input: {
   discountAmount?: number;
   deliveryFee?: number;
   taxPercent?: number;
+  vatPercent?: number;
 }): {
   subtotal: number;
   discountAmount: number;
   deliveryFee: number;
   taxAmount: number;
+  vatAmount: number;
   totalAmount: number;
 } {
   const subtotal = toMoneyNumber(input.subtotal);
@@ -29,6 +31,14 @@ export function computeOrderTotals(input: {
   const deliveryFee = toMoneyNumber(input.deliveryFee ?? 0);
   const taxable = Math.max(0, subtotal - discountAmount);
   const taxAmount = toMoneyNumber((taxable * (input.taxPercent ?? 0)) / 100);
-  const totalAmount = toMoneyNumber(taxable + deliveryFee + taxAmount);
-  return { subtotal, discountAmount, deliveryFee, taxAmount, totalAmount };
+  const vatAmount = toMoneyNumber((taxable * (input.vatPercent ?? 0)) / 100);
+  const totalAmount = toMoneyNumber(taxable + deliveryFee + taxAmount + vatAmount);
+  return {
+    subtotal,
+    discountAmount,
+    deliveryFee,
+    taxAmount,
+    vatAmount,
+    totalAmount,
+  };
 }

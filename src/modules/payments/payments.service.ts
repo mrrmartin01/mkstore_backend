@@ -9,6 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
+  NotificationType,
   OrderEventType,
   OrderStatus,
   PaymentAttemptStatus,
@@ -20,8 +21,9 @@ import { PrismaService } from '@database/prisma/prisma.service';
 import { canManageOrders } from '@shared/permissions/roles';
 import { toMoneyDecimal } from '@shared/utils/money.util';
 import { OrdersRepository } from '@modules/orders/repositories/orders.repository';
-import { OrderEntity, type OrderWithItems } from '@modules/orders/entities/order.entity';
+import { OrderEntity } from '@modules/orders/entities/order.entity';
 import { canTransition } from '@modules/orders/order-state';
+import { NotificationsService } from '@modules/notifications/notifications.service';
 import { PaystackClient } from './paystack.client';
 
 type Actor = { id: string; role: string; email: string };
@@ -47,9 +49,13 @@ export class PaymentsService {
     private readonly ordersRepository: OrdersRepository,
     private readonly paystack: PaystackClient,
     private readonly config: ConfigService,
+    private readonly notifications: NotificationsService,
   ) {}
 
-  async initialize(orderId: string, actor: Actor): Promise<{
+  async initialize(
+    orderId: string,
+    actor: Actor,
+  ): Promise<{
     reference: string;
     authorizationUrl: string;
     accessCode: string;
@@ -119,7 +125,10 @@ export class PaymentsService {
     return this.applyProviderResult(attempt.reference, verified);
   }
 
-  async handleWebhook(rawBody: Buffer | undefined, signature: string | undefined): Promise<{ received: true }> {
+  async handleWebhook(
+    rawBody: Buffer | undefined,
+    signature: string | undefined,
+  ): Promise<{ received: true }> {
     if (!this.isValidSignature(rawBody, signature)) {
       throw new UnauthorizedException('Invalid Paystack signature');
     }
@@ -181,7 +190,10 @@ export class PaymentsService {
       const existing = await tx.order.findUnique({ where: { id: attempt.orderId } });
       if (!existing) throw new NotFoundException('Order not found');
 
-      if (existing.paymentStatus === PaymentStatus.PAID || attempt.status === PaymentAttemptStatus.SUCCESS) {
+      if (
+        existing.paymentStatus === PaymentStatus.PAID ||
+        attempt.status === PaymentAttemptStatus.SUCCESS
+      ) {
         return tx.order.findUniqueOrThrow({
           where: { id: existing.id },
           include: orderWithPayments,
@@ -251,7 +263,16 @@ export class PaymentsService {
     });
 
     this.logger.log(`Payment ${reference} applied for order ${order.id} (${order.paymentStatus})`);
-    return new OrderEntity(order as OrderWithItems);
+    const entity = new OrderEntity(order);
+    await this.notifications.notify({
+      userId: entity.userId,
+      type: NotificationType.PAYMENT,
+      title: 'Payment received',
+      body: `Payment confirmed. Tax GHS ${entity.taxAmount.toFixed(2)}, VAT GHS ${entity.vatAmount.toFixed(2)}, total GHS ${entity.totalAmount.toFixed(2)}. Track status anytime in order history.`,
+      href: `/orders/${entity.id}`,
+      orderId: entity.id,
+    });
+    return entity;
   }
 
   private async requirePayableOrder(

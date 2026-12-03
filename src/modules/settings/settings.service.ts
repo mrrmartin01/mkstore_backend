@@ -7,6 +7,7 @@ export type StoreSettingsView = {
   id: string;
   deliveryFee: number;
   taxPercent: number;
+  vatPercent: number;
   updatedAt: Date;
 };
 
@@ -17,13 +18,14 @@ export class SettingsService {
   async get(): Promise<StoreSettingsView> {
     const row = await this.prisma.storeSettings.upsert({
       where: { id: 'default' },
-      create: { id: 'default', deliveryFee: 0, taxPercent: 0 },
+      create: { id: 'default', deliveryFee: 0, taxPercent: 0, vatPercent: 0 },
       update: {},
     });
     return {
       id: row.id,
       deliveryFee: toMoneyNumber(row.deliveryFee),
       taxPercent: toMoneyNumber(row.taxPercent),
+      vatPercent: toMoneyNumber(row.vatPercent),
       updatedAt: row.updatedAt,
     };
   }
@@ -35,16 +37,19 @@ export class SettingsService {
         id: 'default',
         deliveryFee: dto.deliveryFee,
         taxPercent: dto.taxPercent,
+        vatPercent: dto.vatPercent,
       },
       update: {
         deliveryFee: dto.deliveryFee,
         taxPercent: dto.taxPercent,
+        vatPercent: dto.vatPercent,
       },
     });
     return {
       id: row.id,
       deliveryFee: toMoneyNumber(row.deliveryFee),
       taxPercent: toMoneyNumber(row.taxPercent),
+      vatPercent: toMoneyNumber(row.vatPercent),
       updatedAt: row.updatedAt,
     };
   }

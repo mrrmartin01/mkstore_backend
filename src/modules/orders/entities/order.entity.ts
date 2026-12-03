@@ -99,6 +99,7 @@ export class OrderEntity {
   @Expose() subtotal!: number;
   @Expose() deliveryFee!: number;
   @Expose() taxAmount!: number;
+  @Expose() vatAmount!: number;
   @Expose() discountAmount!: number;
   @Expose() promoCode!: string | null;
   @Expose() clientSaleId!: string | null;
@@ -137,6 +138,7 @@ export class OrderEntity {
       subtotal: toMoneyNumber(partial.subtotal),
       deliveryFee: toMoneyNumber(partial.deliveryFee),
       taxAmount: toMoneyNumber(partial.taxAmount),
+      vatAmount: toMoneyNumber(partial.vatAmount),
       discountAmount: toMoneyNumber(partial.discountAmount),
       promoCode: partial.promoCode,
       clientSaleId: partial.clientSaleId,

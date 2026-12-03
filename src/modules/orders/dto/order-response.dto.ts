@@ -75,6 +75,7 @@ export class OrderResponseDto {
   @Expose() subtotal!: number;
   @Expose() deliveryFee!: number;
   @Expose() taxAmount!: number;
+  @Expose() vatAmount!: number;
   @Expose() discountAmount!: number;
   @Expose() promoCode!: string | null;
   @Expose() clientSaleId!: string | null;
@@ -113,6 +114,7 @@ export class OrderResponseDto {
       subtotal: order.subtotal,
       deliveryFee: order.deliveryFee,
       taxAmount: order.taxAmount,
+      vatAmount: order.vatAmount,
       discountAmount: order.discountAmount,
       promoCode: order.promoCode,
       clientSaleId: order.clientSaleId,
@@ -128,9 +130,7 @@ export class OrderResponseDto {
       allowedNextStatuses: order.allowedNextStatuses,
       items: order.items.map((item) => new OrderItemResponseDto(item)),
       events: order.events.map((event) => new OrderEventResponseDto(event)),
-      payments: (order.payments ?? []).map(
-        (payment) => new PaymentAttemptResponseDto(payment),
-      ),
+      payments: (order.payments ?? []).map((payment) => new PaymentAttemptResponseDto(payment)),
     });
   }
 }

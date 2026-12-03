@@ -40,6 +40,7 @@ export class OrdersRepository {
     promoCode?: string | null;
     deliveryFee: number;
     taxPercent: number;
+    vatPercent: number;
     discountAmount: number;
     items: Array<{
       productId: string;
@@ -114,6 +115,7 @@ export class OrdersRepository {
         discountAmount: params.discountAmount,
         deliveryFee: params.deliveryFee,
         taxPercent: params.taxPercent,
+        vatPercent: params.vatPercent,
       });
 
       const created = await tx.order.create({
@@ -125,6 +127,7 @@ export class OrdersRepository {
           subtotal: toMoneyDecimal(totals.subtotal),
           deliveryFee: toMoneyDecimal(totals.deliveryFee),
           taxAmount: toMoneyDecimal(totals.taxAmount),
+          vatAmount: toMoneyDecimal(totals.vatAmount),
           discountAmount: toMoneyDecimal(totals.discountAmount),
           promoCode: params.promoCode ?? null,
           totalAmount: toMoneyDecimal(totals.totalAmount),
@@ -158,7 +161,7 @@ export class OrdersRepository {
       return created;
     });
 
-    return new OrderEntity(order as OrderWithItems);
+    return new OrderEntity(order);
   }
 
   async findById(id: string): Promise<OrderEntity | null> {
@@ -166,7 +169,7 @@ export class OrdersRepository {
       where: { id },
       include: orderInclude,
     });
-    return order ? new OrderEntity(order as OrderWithItems) : null;
+    return order ? new OrderEntity(order) : null;
   }
 
   async findMany(
@@ -175,7 +178,7 @@ export class OrdersRepository {
   ): Promise<PaginatedResult<OrderEntity>> {
     const { skip, take } = toPrismaSkipTake(query);
 
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.order.findMany({
         where,
         skip,
@@ -217,7 +220,7 @@ export class OrdersRepository {
       },
       include: orderInclude,
     });
-    return new OrderEntity(order as OrderWithItems);
+    return new OrderEntity(order);
   }
 
   async cancelAndRestoreStock(params: {
@@ -274,7 +277,7 @@ export class OrdersRepository {
       });
     });
 
-    return new OrderEntity(order as OrderWithItems);
+    return new OrderEntity(order);
   }
 
   async recordRefundAndRestoreStock(params: {
@@ -324,6 +327,6 @@ export class OrdersRepository {
       });
     });
 
-    return new OrderEntity(order as OrderWithItems);
+    return new OrderEntity(order);
   }
 }

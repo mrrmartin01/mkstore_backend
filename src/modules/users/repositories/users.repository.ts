@@ -30,7 +30,7 @@ export class UsersRepository {
   ): Promise<PaginatedResult<UserEntity>> {
     const { skip, take } = toPrismaSkipTake(query);
 
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
         skip,

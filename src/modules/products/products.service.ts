@@ -73,8 +73,7 @@ export class ProductsService {
           size: v.size,
           sku: v.sku,
           price: toMoneyDecimal(v.price),
-          compareAtPrice:
-            v.compareAtPrice != null ? toMoneyDecimal(v.compareAtPrice) : null,
+          compareAtPrice: v.compareAtPrice != null ? toMoneyDecimal(v.compareAtPrice) : null,
           stock: v.stock ?? 0,
           imageUrl: v.imageUrl,
           isActive: v.isActive ?? true,
@@ -166,7 +165,7 @@ export class ProductsService {
     const data: Prisma.ProductUpdateInput = { ...productFields };
 
     if (categoryId) {
-      await this.categoriesService.findOne(categoryId, { includeInactive: true });
+      await this.categoriesService.findOne(categoryId);
       data.category = { connect: { id: categoryId } };
     }
 

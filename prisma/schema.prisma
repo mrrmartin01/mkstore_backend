@@ -17,13 +17,16 @@ model User {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  cart           Cart?
-  orders         Order[]
-  resetTokens    PasswordResetToken[]
-  wishlistItems  WishlistItem[]
-  reviews        Review[]
-  proposedPromos Promotion[]          @relation("PromoProposedBy")
-  approvedPromos Promotion[]          @relation("PromoApprovedBy")
+  cart               Cart?
+  orders             Order[]
+  resetTokens        PasswordResetToken[]
+  wishlistItems      WishlistItem[]
+  reviews            Review[]
+  proposedPromos     Promotion[]          @relation("PromoProposedBy")
+  approvedPromos     Promotion[]          @relation("PromoApprovedBy")
+  notifications      Notification[]
+  returnsRequested   GoodsReturn[]        @relation("ReturnRequestedBy")
+  returnsReviewed    GoodsReturn[]        @relation("ReturnReviewedBy")
 
   @@index([email])
   @@map("users")
@@ -88,6 +91,7 @@ model ProductVariant {
   product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
   cartItems  CartItem[]
   orderItems OrderItem[]
+  returns    GoodsReturn[]
 
   @@index([productId])
   @@index([isActive])
@@ -175,6 +179,7 @@ model Order {
   subtotal        Decimal       @default(0) @db.Decimal(10, 2)
   deliveryFee     Decimal       @default(0) @map("delivery_fee") @db.Decimal(10, 2)
   taxAmount       Decimal       @default(0) @map("tax_amount") @db.Decimal(10, 2)
+  vatAmount       Decimal       @default(0) @map("vat_amount") @db.Decimal(10, 2)
   discountAmount  Decimal       @default(0) @map("discount_amount") @db.Decimal(10, 2)
   promoCode       String?       @map("promo_code")
   clientSaleId    String?       @unique @map("client_sale_id")
@@ -188,10 +193,12 @@ model Order {
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
-  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items    OrderItem[]
-  events   OrderEvent[]
-  payments PaymentAttempt[]
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items         OrderItem[]
+  events        OrderEvent[]
+  payments      PaymentAttempt[]
+  notifications Notification[]
+  returns       GoodsReturn[]
 
   @@index([userId])
   @@index([status])
@@ -253,6 +260,7 @@ model OrderItem {
   order   Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
   variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  returns GoodsReturn[]
 
   @@map("order_items")
 }
@@ -275,6 +283,7 @@ model StoreSettings {
   id          String   @id @default("default")
   deliveryFee Decimal  @default(0) @map("delivery_fee") @db.Decimal(10, 2)
   taxPercent  Decimal  @default(0) @map("tax_percent") @db.Decimal(5, 2)
+  vatPercent  Decimal  @default(0) @map("vat_percent") @db.Decimal(5, 2)
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("store_settings")
@@ -338,4 +347,80 @@ model Review {
   @@unique([userId, productId])
   @@index([productId])
   @@map("reviews")
+}
+
+enum NotificationType {
+  ORDER_PLACED
+  ORDER_STATUS
+  PAYMENT
+  REFUND
+  RETURN
+  SYSTEM
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  title     String
+  body      String
+  href      String?
+  orderId   String?          @map("order_id")
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+enum ReturnKind {
+  CUSTOMER
+  STORE
+}
+
+enum ReturnStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum ReturnReason {
+  DAMAGED
+  DEFECTIVE
+  WRONG_ITEM
+  OTHER
+}
+
+model GoodsReturn {
+  id            String       @id @default(cuid())
+  kind          ReturnKind
+  status        ReturnStatus @default(PENDING)
+  reason        ReturnReason @default(DAMAGED)
+  notes         String?
+  quantity      Int
+  restock       Boolean      @default(false)
+  orderId       String?      @map("order_id")
+  orderItemId   String?      @map("order_item_id")
+  variantId     String       @map("variant_id")
+  requestedById String       @map("requested_by_id")
+  reviewedById  String?      @map("reviewed_by_id")
+  reviewedAt    DateTime?    @map("reviewed_at")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  order       Order?         @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderItem   OrderItem?     @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  requestedBy User           @relation("ReturnRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  reviewedBy  User?          @relation("ReturnReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([kind, status])
+  @@index([orderId])
+  @@index([variantId])
+  @@map("goods_returns")
 }

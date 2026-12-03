@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@database/prisma/prisma.service';
-import { ProductEntity, type ProductWithRelations } from '../entities/product.entity';
+import { ProductEntity } from '../entities/product.entity';
 import { ProductVariantEntity } from '../entities/product-variant.entity';
 import type { PaginatedResult, PaginationQuery } from '@shared/types/pagination.types';
 import { buildPaginationMeta, toPrismaSkipTake } from '@shared/utils/pagination.util';
@@ -40,8 +40,7 @@ export type InventoryRow = {
 };
 
 export type AdjustStockResult =
-  | { ok: true; variant: ProductVariantEntity }
-  | { ok: false; reason: 'missing' | 'negative' };
+  { ok: true; variant: ProductVariantEntity } | { ok: false; reason: 'missing' | 'negative' };
 
 @Injectable()
 export class ProductsRepository {
@@ -52,7 +51,7 @@ export class ProductsRepository {
       data,
       include: productInclude,
     });
-    return new ProductEntity(product as ProductWithRelations);
+    return new ProductEntity(product);
   }
 
   async findById(id: string): Promise<ProductEntity | null> {
@@ -60,7 +59,7 @@ export class ProductsRepository {
       where: { id },
       include: productInclude,
     });
-    return product ? new ProductEntity(product as ProductWithRelations) : null;
+    return product ? new ProductEntity(product) : null;
   }
 
   async findVariantById(id: string): Promise<ProductVariantEntity | null> {
@@ -93,7 +92,7 @@ export class ProductsRepository {
         ? [{ orderItems: { _count: 'desc' } }, { createdAt: 'desc' }]
         : [{ createdAt: 'desc' }];
 
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.product.findMany({
         where,
         skip,
@@ -105,7 +104,7 @@ export class ProductsRepository {
     ]);
 
     return {
-      items: items.map((p) => new ProductEntity(p as ProductWithRelations)),
+      items: items.map((p) => new ProductEntity(p)),
       pagination: buildPaginationMeta(total, query),
     };
   }
@@ -116,7 +115,7 @@ export class ProductsRepository {
       data,
       include: productInclude,
     });
-    return new ProductEntity(product as ProductWithRelations);
+    return new ProductEntity(product);
   }
 
   async syncVariants(productId: string, variants: VariantWriteInput[]): Promise<ProductEntity> {
@@ -133,9 +132,7 @@ export class ProductsRepository {
           sku,
           price: toMoneyDecimal(variant.price),
           compareAtPrice:
-            variant.compareAtPrice != null
-              ? toMoneyDecimal(variant.compareAtPrice)
-              : null,
+            variant.compareAtPrice != null ? toMoneyDecimal(variant.compareAtPrice) : null,
           stock: variant.stock ?? 0,
           imageUrl: variant.imageUrl,
           isActive: variant.isActive ?? true,
@@ -212,7 +209,7 @@ export class ProductsRepository {
   ): Promise<PaginatedResult<InventoryRow>> {
     const { skip, take } = toPrismaSkipTake(query);
 
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.productVariant.findMany({
         where,
         skip,

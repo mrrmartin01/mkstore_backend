@@ -16,28 +16,29 @@ const paystackAmounts = new Map<string, number>();
 const paystackOutcomes = new Map<string, string>();
 const paystackRefunds: string[] = [];
 const paystackMock = {
-  initialize: async (input: { reference: string; amountMinor: number }) => {
+  initialize: (input: { reference: string; amountMinor: number }) => {
     paystackAmounts.set(input.reference, input.amountMinor);
     if (!paystackOutcomes.has(input.reference)) {
       paystackOutcomes.set(input.reference, 'success');
     }
-    return {
+    return Promise.resolve({
       reference: input.reference,
       authorizationUrl: 'https://checkout.paystack.com/e2e',
       accessCode: 'e2e-access',
-    };
+    });
   },
-  verify: async (reference: string) => ({
-    reference,
-    status: paystackOutcomes.get(reference) ?? 'success',
-    amount: paystackAmounts.get(reference) ?? 0,
-    currency: 'GHS',
-    id: '1001',
-    channel: 'card',
-  }),
-  refund: async (reference: string) => {
+  verify: (reference: string) =>
+    Promise.resolve({
+      reference,
+      status: paystackOutcomes.get(reference) ?? 'success',
+      amount: paystackAmounts.get(reference) ?? 0,
+      currency: 'GHS',
+      id: '1001',
+      channel: 'card',
+    }),
+  refund: (reference: string) => {
     paystackRefunds.push(reference);
-    return { reference, alreadyRefunded: false };
+    return Promise.resolve({ reference, alreadyRefunded: false });
   },
 };
 
@@ -94,8 +95,8 @@ describe('App (e2e)', () => {
     await prisma.user.deleteMany({ where: { email: { contains: '@e2e.test' } } });
     await prisma.storeSettings.upsert({
       where: { id: 'default' },
-      create: { id: 'default', deliveryFee: 0, taxPercent: 0 },
-      update: { deliveryFee: 0, taxPercent: 0 },
+      create: { id: 'default', deliveryFee: 0, taxPercent: 0, vatPercent: 0 },
+      update: { deliveryFee: 0, taxPercent: 0, vatPercent: 0 },
     });
 
     const category = await prisma.productCategory.create({
@@ -137,12 +138,11 @@ describe('App (e2e)', () => {
     await prisma.user.deleteMany({ where: { email: { contains: '@e2e.test' } } });
     await prisma.storeSettings.upsert({
       where: { id: 'default' },
-      create: { id: 'default', deliveryFee: 0, taxPercent: 0 },
-      update: { deliveryFee: 0, taxPercent: 0 },
+      create: { id: 'default', deliveryFee: 0, taxPercent: 0, vatPercent: 0 },
+      update: { deliveryFee: 0, taxPercent: 0, vatPercent: 0 },
     });
     await app.close();
   });
-
 
   describe('Auth', () => {
     const signupDto: CreateUserDto = {
@@ -740,11 +740,7 @@ describe('App (e2e)', () => {
       });
 
       it('should reject a deactivated user token', async () => {
-        await pactum
-          .spec()
-          .get('/users/me')
-          .withBearerToken('$S{createdUserAt}')
-          .expectStatus(401);
+        await pactum.spec().get('/users/me').withBearerToken('$S{createdUserAt}').expectStatus(401);
       });
     });
 
@@ -1105,7 +1101,6 @@ describe('App (e2e)', () => {
       });
     });
   });
-
 
   describe('Orders', () => {
     const checkoutDto = {
@@ -1652,19 +1647,11 @@ describe('App (e2e)', () => {
     });
 
     it('should deny a customer reading reports', async () => {
-      await pactum
-        .spec()
-        .get('/reports/overview')
-        .withBearerToken('$S{userAt}')
-        .expectStatus(403);
+      await pactum.spec().get('/reports/overview').withBearerToken('$S{userAt}').expectStatus(403);
     });
 
     it('should deny a cashier reading reports', async () => {
-      await pactum
-        .spec()
-        .get('/reports/sales')
-        .withBearerToken('$S{cashierAt}')
-        .expectStatus(403);
+      await pactum.spec().get('/reports/sales').withBearerToken('$S{cashierAt}').expectStatus(403);
     });
 
     it('should return an overview for admin', async () => {
@@ -1886,7 +1873,7 @@ describe('App (e2e)', () => {
         .spec()
         .patch('/settings')
         .withBearerToken('$S{adminAt}')
-        .withBody({ deliveryFee: 10, taxPercent: 10 })
+        .withBody({ deliveryFee: 10, taxPercent: 10, vatPercent: 0 })
         .expectStatus(200);
 
       await pactum
@@ -1926,7 +1913,7 @@ describe('App (e2e)', () => {
         .spec()
         .patch('/settings')
         .withBearerToken('$S{adminAt}')
-        .withBody({ deliveryFee: 0, taxPercent: 0 })
+        .withBody({ deliveryFee: 0, taxPercent: 0, vatPercent: 0 })
         .expectStatus(200);
     });
 
@@ -2147,11 +2134,7 @@ describe('App (e2e)', () => {
     });
 
     it('AT-016 should replay the same clientSaleId without a second stock decrement', async () => {
-      await pactum
-        .spec()
-        .get('/pos/catalogue')
-        .withBearerToken('$S{cashierAt}')
-        .expectStatus(200);
+      await pactum.spec().get('/pos/catalogue').withBearerToken('$S{cashierAt}').expectStatus(200);
 
       await pactum
         .spec()
@@ -2209,4 +2192,3 @@ describe('App (e2e)', () => {
     });
   });
 });
-
