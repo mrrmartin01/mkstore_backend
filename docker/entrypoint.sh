@@ -2,7 +2,13 @@
 set -e
 
 echo "Applying database migrations..."
-bunx prisma migrate deploy
+# Neon pooler (PgBouncer) does not support Prisma migrate advisory locks.
+# Prefer a direct (non-pooler) URL when provided.
+if [ -n "${DIRECT_DATABASE_URL:-}" ]; then
+  DATABASE_URL="$DIRECT_DATABASE_URL" bunx prisma migrate deploy
+else
+  bunx prisma migrate deploy
+fi
 
 echo "Starting MK Store API..."
 if [ -f dist/main.js ]; then
