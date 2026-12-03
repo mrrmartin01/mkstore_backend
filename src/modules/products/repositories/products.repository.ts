@@ -176,6 +176,29 @@ export class ProductsRepository {
     return (await this.findById(productId))!;
   }
 
+  async addVariants(productId: string, variants: VariantWriteInput[]): Promise<ProductEntity> {
+    await this.prisma.$transaction(async (tx) => {
+      for (const variant of variants) {
+        await tx.productVariant.create({
+          data: {
+            productId,
+            color: variant.color,
+            size: variant.size,
+            sku: variant.sku.trim(),
+            price: toMoneyDecimal(variant.price),
+            compareAtPrice:
+              variant.compareAtPrice != null ? toMoneyDecimal(variant.compareAtPrice) : null,
+            stock: variant.stock ?? 0,
+            imageUrl: variant.imageUrl,
+            isActive: variant.isActive ?? true,
+          },
+        });
+      }
+    });
+
+    return (await this.findById(productId))!;
+  }
+
   async adjustStock(
     variantId: string,
     params: { delta?: number; quantity?: number },

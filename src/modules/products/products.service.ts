@@ -11,6 +11,7 @@ import { CategoriesService } from '@modules/categories/categories.service';
 import { toMoneyDecimal, toMoneyNumber } from '@shared/utils/money.util';
 import type { PaginatedResult } from '@shared/types/pagination.types';
 import { normalizePaginationQuery } from '@shared/utils/pagination.util';
+import type { AddProductVariantDto } from './dto/add-product-variants.dto';
 import type { CreateProductDto } from './dto/create-product.dto';
 import type { UpdateProductDto } from './dto/update-product.dto';
 import type { ListProductsQueryDto } from './dto/list-products-query.dto';
@@ -207,6 +208,51 @@ export class ProductsService {
     }
 
     return this.findOne(id, { includeInactive: true });
+  }
+
+  async addVariants(productId: string, variants: AddProductVariantDto[]): Promise<ProductEntity> {
+    if (!variants.length) {
+      throw new BadRequestException('At least one variant is required');
+    }
+
+    const product = await this.findOne(productId, { includeInactive: true });
+    const optionKey = (color?: string | null, size?: string | null): string =>
+      `${(color ?? '').trim().toLowerCase()}|${(size ?? '').trim().toLowerCase()}`;
+
+    const taken = new Set(
+      product.variants.map((variant) => optionKey(variant.color, variant.size)),
+    );
+    const seen = new Set<string>();
+
+    for (const variant of variants) {
+      if (!variant.color && !variant.size) {
+        throw new BadRequestException('Each variant needs a colour or a size');
+      }
+      const key = optionKey(variant.color, variant.size);
+      const label = [variant.color, variant.size].filter(Boolean).join(' / ');
+      if (seen.has(key) || taken.has(key)) {
+        throw new ConflictException(`${product.name} already has a ${label} variant`);
+      }
+      seen.add(key);
+    }
+
+    await this.assertUniqueSkus(variants.map((variant) => variant.sku));
+
+    const updated = await this.productsRepository.addVariants(
+      productId,
+      variants.map((variant) => ({
+        color: variant.color,
+        size: variant.size,
+        sku: variant.sku,
+        price: variant.price,
+        compareAtPrice: variant.compareAtPrice,
+        stock: variant.stock,
+        imageUrl: variant.imageUrl,
+        isActive: variant.isActive,
+      })),
+    );
+    this.logger.log(`Added ${variants.length} variant(s) to product ${productId}`);
+    return updated;
   }
 
   async remove(id: string): Promise<void> {

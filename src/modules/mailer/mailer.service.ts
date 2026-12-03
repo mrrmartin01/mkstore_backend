@@ -34,11 +34,16 @@ export class MailerService {
         : undefined,
     });
 
-    await transporter.sendMail({
+    const info = await transporter.sendMail({
       from: this.config.get<string>('smtp.from'),
       to: email,
       subject: 'Reset your MK Store password',
       text: `Use this link to choose a new password. It expires in one hour.\n\n${resetUrl}\n`,
     });
+
+    const previewUrl = nodemailer.getTestMessageUrl(info);
+    if (previewUrl) {
+      this.logger.log(`Password reset email preview: ${previewUrl}`);
+    }
   }
 }

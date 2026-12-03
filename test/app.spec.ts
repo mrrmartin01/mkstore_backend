@@ -905,6 +905,77 @@ describe('App (e2e)', () => {
       });
     });
 
+    describe('POST /products/:id/variants', () => {
+      const extraVariants = {
+        variants: [
+          { color: 'White', size: 'L', sku: 'E2E-HOST-WHT-L', price: 12, stock: 4 },
+          { color: 'White', size: 'S', sku: 'E2E-HOST-WHT-S', price: 12, stock: 2 },
+        ],
+      };
+
+      it('should throw without a token', async () => {
+        await pactum
+          .spec()
+          .post('/products/{id}/variants')
+          .withPathParams('id', '$S{productId}')
+          .withBody(extraVariants)
+          .expectStatus(401);
+      });
+
+      it('should throw if a cashier adds variants', async () => {
+        await pactum
+          .spec()
+          .post('/products/{id}/variants')
+          .withPathParams('id', '$S{productId}')
+          .withBearerToken('$S{cashierAt}')
+          .withBody(extraVariants)
+          .expectStatus(403);
+      });
+
+      it('should add variants and keep the existing ones', async () => {
+        await pactum
+          .spec()
+          .post('/products')
+          .withBearerToken('$S{adminAt}')
+          .withBody({
+            name: 'E2E Variant Host',
+            categoryId: e2eCategoryId,
+            variants: [{ color: 'Black', size: 'M', sku: 'E2E-HOST-BLK-M', price: 10, stock: 8 }],
+          })
+          .expectStatus(201)
+          .stores('variantHostId', 'data.id');
+
+        await pactum
+          .spec()
+          .post('/products/{id}/variants')
+          .withPathParams('id', '$S{variantHostId}')
+          .withBearerToken('$S{managerAt}')
+          .withBody(extraVariants)
+          .expectStatus(201)
+          .expectJsonLike({
+            data: {
+              variants: [
+                { sku: 'E2E-HOST-BLK-M', stock: 8 },
+                { sku: 'E2E-HOST-WHT-L' },
+                { sku: 'E2E-HOST-WHT-S' },
+              ],
+            },
+          });
+      });
+
+      it('should reject a colour and size that already exist', async () => {
+        await pactum
+          .spec()
+          .post('/products/{id}/variants')
+          .withPathParams('id', '$S{variantHostId}')
+          .withBearerToken('$S{adminAt}')
+          .withBody({
+            variants: [{ color: 'white', size: 'L', sku: 'E2E-HOST-WHT-L-2', price: 12, stock: 1 }],
+          })
+          .expectStatus(409);
+      });
+    });
+
     describe('Catalogue filters and inventory', () => {
       it('should filter by category, size, colour and price', async () => {
         await pactum

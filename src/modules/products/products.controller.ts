@@ -17,11 +17,8 @@ import { RolesGuard } from '@core/guards/roles.guard';
 import { CurrentUser } from '@core/decorators/current-user.decorator';
 import type { RequestUser } from '@shared/types/api-response.types';
 import type { PaginatedResult } from '@shared/types/pagination.types';
-import {
-  CATALOGUE_WRITE_ROLES,
-  STAFF_ROLES,
-  canManageCatalogue,
-} from '@shared/permissions/roles';
+import { CATALOGUE_WRITE_ROLES, STAFF_ROLES, canManageCatalogue } from '@shared/permissions/roles';
+import { AddProductVariantsDto } from './dto/add-product-variants.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ListProductsQueryDto } from './dto/list-products-query.dto';
@@ -84,6 +81,18 @@ export class ProductsController {
     const product = await this.productsService.findOne(id, {
       includeInactive: user ? canManageCatalogue(user.role) : false,
     });
+    return this.productsService.toProductDto(product);
+  }
+
+  @Post(':id/variants')
+  @UseGuards(RolesGuard)
+  @Roles(...CATALOGUE_WRITE_ROLES)
+  @HttpCode(HttpStatus.CREATED)
+  async addVariants(
+    @Param('id') id: string,
+    @Body() dto: AddProductVariantsDto,
+  ): Promise<ProductResponseDto> {
+    const product = await this.productsService.addVariants(id, dto.variants);
     return this.productsService.toProductDto(product);
   }
 
