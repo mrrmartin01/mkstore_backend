@@ -24,7 +24,10 @@ export const appConfig = registerAs('app', () => {
     port: env.PORT,
     name: env.APP_NAME,
     version: env.APP_VERSION,
-    corsOrigins: env.CORS_ORIGINS.split(',').filter(Boolean),
+    // Browsers send Origin without a trailing slash; normalize env values.
+    corsOrigins: env.CORS_ORIGINS.split(',')
+      .map((origin) => origin.trim().replace(/\/+$/, ''))
+      .filter(Boolean),
     logLevel: env.LOG_LEVEL,
     isProduction: env.NODE_ENV === 'production',
     throttle: {

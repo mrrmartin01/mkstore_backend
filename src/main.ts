@@ -32,9 +32,11 @@ async function bootstrap(): Promise<void> {
           upgradeInsecureRequests: [],
         },
       },
-      crossOriginEmbedderPolicy: true,
-      crossOriginOpenerPolicy: { policy: 'same-origin' },
-      crossOriginResourcePolicy: { policy: 'same-site' },
+      // API is consumed cross-origin (Vercel frontend → Render). Keep COOP/COEP
+      // off the default "isolate" path so credentialed CORS responses are readable.
+      crossOriginEmbedderPolicy: false,
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
       dnsPrefetchControl: { allow: false },
       frameguard: { action: 'deny' },
       hidePoweredBy: true,
