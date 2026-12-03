@@ -9,8 +9,9 @@ export default defineConfig({
   },
 
   datasource: {
-    // Prefer direct URL for CLI migrate/generate against Neon; app runtime still uses DATABASE_URL.
-    url: process.env.DIRECT_DATABASE_URL || env('DATABASE_URL'),
+    // Render entrypoint overrides DATABASE_URL with DIRECT_DATABASE_URL for migrate only.
+    url: env('DATABASE_URL'),
   },
 });
+
 

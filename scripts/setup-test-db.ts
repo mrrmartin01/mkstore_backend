@@ -4,6 +4,8 @@ import { spawnSync } from 'node:child_process';
 // bunx/prisma don't reliably pick up Bun's NODE_ENV-based .env.<env> auto-loading,
 // so load .env.test explicitly and let it win over any values from .env.
 config({ path: '.env.test', override: true, quiet: true });
+// Never migrate the Neon direct URL during local pretest / pre-push.
+delete process.env.DIRECT_DATABASE_URL;
 
 function run(cmd: string, args: string[]): void {
   // shell:false avoids shell injection / env propagation (Semgrep: spawn-shell-true).
