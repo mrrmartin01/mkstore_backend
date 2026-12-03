@@ -24,6 +24,7 @@ import { OrdersRepository } from '@modules/orders/repositories/orders.repository
 import { OrderEntity } from '@modules/orders/entities/order.entity';
 import { canTransition } from '@modules/orders/order-state';
 import { NotificationsService } from '@modules/notifications/notifications.service';
+import { MailerService } from '@modules/mailer/mailer.service';
 import { PaystackClient } from './paystack.client';
 
 type Actor = { id: string; role: string; email: string };
@@ -50,6 +51,7 @@ export class PaymentsService {
     private readonly paystack: PaystackClient,
     private readonly config: ConfigService,
     private readonly notifications: NotificationsService,
+    private readonly mailer: MailerService,
   ) {}
 
   async initialize(
@@ -181,7 +183,7 @@ export class PaymentsService {
       channel: string | null;
     },
   ): Promise<OrderEntity> {
-    const order = await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM payment_attempts WHERE reference = ${reference} FOR UPDATE`;
       const attempt = await tx.paymentAttempt.findUnique({ where: { reference } });
       if (!attempt) throw new NotFoundException('Payment attempt not found');
@@ -194,10 +196,11 @@ export class PaymentsService {
         existing.paymentStatus === PaymentStatus.PAID ||
         attempt.status === PaymentAttemptStatus.SUCCESS
       ) {
-        return tx.order.findUniqueOrThrow({
+        const paid = await tx.order.findUniqueOrThrow({
           where: { id: existing.id },
           include: orderWithPayments,
         });
+        return { order: paid, newlyPaid: false as const };
       }
 
       const success =
@@ -224,10 +227,11 @@ export class PaymentsService {
             note: 'Paystack did not confirm this payment. The order remains unpaid.',
           },
         });
-        return tx.order.findUniqueOrThrow({
+        const unpaid = await tx.order.findUniqueOrThrow({
           where: { id: existing.id },
           include: orderWithPayments,
         });
+        return { order: unpaid, newlyPaid: false as const };
       }
 
       const confirm = canTransition(existing.status, OrderStatus.CONFIRMED);
@@ -244,7 +248,7 @@ export class PaymentsService {
         },
       });
 
-      return tx.order.update({
+      const paid = await tx.order.update({
         where: { id: existing.id },
         data: {
           paymentStatus: PaymentStatus.PAID,
@@ -260,19 +264,69 @@ export class PaymentsService {
         },
         include: orderWithPayments,
       });
+      return { order: paid, newlyPaid: true as const };
     });
 
-    this.logger.log(`Payment ${reference} applied for order ${order.id} (${order.paymentStatus})`);
-    const entity = new OrderEntity(order);
-    await this.notifications.notify({
-      userId: entity.userId,
-      type: NotificationType.PAYMENT,
-      title: 'Payment received',
-      body: `Payment confirmed. Tax GHS ${entity.taxAmount.toFixed(2)}, VAT GHS ${entity.vatAmount.toFixed(2)}, total GHS ${entity.totalAmount.toFixed(2)}. Track status anytime in order history.`,
-      href: `/orders/${entity.id}`,
-      orderId: entity.id,
-    });
+    this.logger.log(
+      `Payment ${reference} applied for order ${outcome.order.id} (${outcome.order.paymentStatus})`,
+    );
+    const entity = new OrderEntity(outcome.order);
+
+    if (outcome.newlyPaid) {
+      await this.notifications.notify({
+        userId: entity.userId,
+        type: NotificationType.PAYMENT,
+        title: 'Payment received',
+        body: `Payment confirmed. Tax GHS ${entity.taxAmount.toFixed(2)}, VAT GHS ${entity.vatAmount.toFixed(2)}, total GHS ${entity.totalAmount.toFixed(2)}. Track status anytime in order history.`,
+        href: `/orders/${entity.id}`,
+        orderId: entity.id,
+      });
+      await this.sendPaidReceiptEmail(entity);
+    }
+
     return entity;
+  }
+
+  private async sendPaidReceiptEmail(order: OrderEntity): Promise<void> {
+    const customer = await this.prisma.user.findUnique({
+      where: { id: order.userId },
+      select: { email: true },
+    });
+    if (!customer?.email) {
+      this.logger.warn(`No customer email for receipt on order ${order.id}`);
+      return;
+    }
+
+    const frontendUrl = this.config.get<string>('paystack.frontendUrl', 'http://localhost:8080');
+    const currency = this.config.get<string>('paystack.currency', 'GHS');
+
+    try {
+      await this.mailer.sendOrderReceipt(customer.email, {
+        orderId: order.id,
+        customerName: order.shippingName,
+        currency,
+        subtotal: order.subtotal,
+        deliveryFee: order.deliveryFee,
+        taxAmount: order.taxAmount,
+        vatAmount: order.vatAmount,
+        discountAmount: order.discountAmount,
+        totalAmount: order.totalAmount,
+        paidAt: new Date(),
+        orderUrl: `${frontendUrl.replace(/\/$/, '')}/orders/${order.id}`,
+        items: order.items.map((item) => ({
+          name: item.product.name,
+          detail: [item.color, item.size].filter(Boolean).join(' / '),
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: Number((item.unitPrice * item.quantity).toFixed(2)),
+        })),
+      });
+    } catch (error) {
+      this.logger.error(
+        `Receipt email failed for order ${order.id}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+    }
   }
 
   private async requirePayableOrder(

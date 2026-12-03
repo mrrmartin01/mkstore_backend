@@ -1537,6 +1537,9 @@ describe('App (e2e)', () => {
           orderBy: { createdAt: 'desc' },
         });
         paystackOutcomes.set(attempt.reference, 'success');
+        const mailer = app.get(MailerService);
+        mailer.lastReceiptEmail = null;
+        mailer.lastReceiptOrderId = null;
 
         await pactum
           .spec()
@@ -1552,6 +1555,13 @@ describe('App (e2e)', () => {
             },
           });
 
+        if (mailer.lastReceiptEmail !== 'testuser@e2e.test') {
+          throw new Error('Expected a receipt email for the paying customer');
+        }
+        if (mailer.lastReceiptOrderId !== attempt.orderId) {
+          throw new Error('Expected the receipt to reference the paid order');
+        }
+
         await pactum
           .spec()
           .get('/products/inventory')
@@ -1566,6 +1576,11 @@ describe('App (e2e)', () => {
       });
 
       it('should treat a second verify as idempotent', async () => {
+        const mailer = app.get(MailerService);
+        const previousReceiptOrderId = mailer.lastReceiptOrderId;
+        mailer.lastReceiptEmail = null;
+        mailer.lastReceiptOrderId = null;
+
         await pactum
           .spec()
           .post('/payments/verify')
@@ -1578,6 +1593,13 @@ describe('App (e2e)', () => {
               status: 'CONFIRMED',
             },
           });
+
+        if (mailer.lastReceiptEmail || mailer.lastReceiptOrderId) {
+          throw new Error('Idempotent verify must not send another receipt email');
+        }
+        if (!previousReceiptOrderId) {
+          throw new Error('Expected the first verify to have captured a receipt');
+        }
       });
 
       it('should reject a webhook with a bad signature', async () => {
