@@ -1,0 +1,198 @@
+name: CI & Security Pipeline
+
+on:
+  # Manual trigger - run from the Actions tab against any branch.
+  # Note: the "Run workflow" button only appears once this file
+  # exists on the repository's default branch.
+  workflow_dispatch:
+
+  push:
+    branches:
+      - main
+      - development
+
+  pull_request:
+    branches:
+      - main
+      - development
+
+  schedule:
+    # Run every Monday at 01:30 UTC
+    - cron: "30 1 * * 1"
+
+# Default permissions for all jobs.
+# Individual jobs can request additional permissions when required.
+permissions:
+  contents: read
+
+# Prevent duplicate runs for the same branch/PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ============================================================
+  # CI
+  # Lint · Typecheck · Test · Build
+  # ============================================================
+  ci:
+    name: Lint · Typecheck · Test · Build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: nest_secure_test
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    # These values are ONLY for the CI test database.
+    # They must never be used in production.
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://test:test@localhost:5432/nest_secure_test
+      JWT_SECRET: ci-only-test-secret-not-for-production
+      JWT_REFRESH_SECRET: ci-only-refresh-secret-not-for-production
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      # DATABASE_URL is explicitly provided here because
+      # bun install triggers the package's postinstall script,
+      # which runs `prisma generate`.
+      - name: Install dependencies
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/nest_secure_test
+        run: bun install --frozen-lockfile
+
+      # Prisma generate is already executed by the postinstall
+      # script during `bun install`, so there is no need to run
+      # it a second time here.
+
+      - name: Run database migrations
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/nest_secure_test
+        run: bunx prisma migrate deploy
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Type check
+        run: bun run typecheck
+
+      - name: API tests
+        run: bun run test:cov
+
+      - name: Build
+        run: bun run build
+
+      # Store coverage locally - no third-party service or token required.
+      - name: Upload coverage report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage/
+          retention-days: 14
+
+
+  # ============================================================
+  # Dependency Vulnerability Audit
+  # ============================================================
+  dependency-audit:
+    name: Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-security-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-security-
+
+      - name: Install dependencies
+        env:
+          # Prisma's postinstall runs `prisma generate`,
+          # which requires DATABASE_URL.
+          DATABASE_URL: postgresql://test:test@localhost:5432/nest_secure_test
+        run: bun install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: bun audit
+
+
+  # ============================================================
+  # Semgrep Static Analysis (OSS - no GitHub Advanced Security)
+  # ============================================================
+  semgrep:
+    name: Semgrep Static Analysis
+    runs-on: ubuntu-latest
+
+    container:
+      image: semgrep/semgrep
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Run Semgrep
+        run: semgrep scan --config auto --error
+
+
+  # ============================================================
+  # Gitleaks Secret Scanning (OSS)
+  # ============================================================
+  secret-scan:
+    name: Secret Scanning
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks scan
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
