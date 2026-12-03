@@ -2,12 +2,18 @@
 set -e
 
 echo "Applying database migrations..."
-# Neon pooler (PgBouncer) does not support Prisma migrate advisory locks.
-# Prefer a direct (non-pooler) URL when provided.
+# Neon direct hosts are often IPv6-only; Render is IPv4-only → P1001 on DIRECT_DATABASE_URL.
+# Neon poolers are IPv4-reachable but don't support session advisory locks → P1002.
+# Strategy: try direct first; on failure use pooled DATABASE_URL with advisory lock disabled.
 if [ -n "${DIRECT_DATABASE_URL:-}" ]; then
-  DATABASE_URL="$DIRECT_DATABASE_URL" bunx prisma migrate deploy
+  if DATABASE_URL="$DIRECT_DATABASE_URL" bunx prisma migrate deploy; then
+    echo "Migrations applied via DIRECT_DATABASE_URL."
+  else
+    echo "Direct DB unreachable from this host; falling back to pooled DATABASE_URL."
+    PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1 bunx prisma migrate deploy
+  fi
 else
-  bunx prisma migrate deploy
+  PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1 bunx prisma migrate deploy
 fi
 
 echo "Starting MK Store API..."
